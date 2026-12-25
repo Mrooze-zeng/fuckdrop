@@ -1,43 +1,83 @@
 # fuckdrop
 
-一个用 **Rust** 构建的模块化近场互传引擎，目标是解决 `zheznanohana/nekodrop` 在实际工程中暴露出的核心痛点，同时保持清晰、可审计、可扩展的架构边界。
+## 1. Windows 安装与启动
 
-## 针对 NekoDrop 痛点的架构改进
+1. 从 [Releases](https://github.com/Mrooze-zeng/fuckdrop/releases) 下载并解压 `fuckdrop-0.1.0-windows-x64-all-in-one.zip`。
+2. 选择以下任一方式运行：
+   - **桌面界面（托盘 + 文件拖放）**：双击 `bin\fuckdrop-gui.exe`。
+   - **交互式菜单**：双击 `start.bat`。
+   - **安装到当前用户目录**：
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File .\install.ps1
+     ```
 
-| NekoDrop 痛点 | fuckdrop 的解决思路 | 对应模块 |
-| :--- | :--- | :--- |
-| **驱动接管崩溃导致 Code 10 / 断网锁死** | 幂等事务状态机 + 持久化恢复日志 + 独立看门狗回滚 | `fd-core::state`, `fd-core::journal`, `fd-service::watchdog` |
-| **高权限服务 + 通用 `regproxy` 任意 BAR 读写，攻击面大** | 强类型语义 IPC + 按设备 ID 校验的寄存器偏移白名单 | `fd-core::policy`, `fd-service::ipc` |
-| **内置网卡硬接管导致掉速、断网、丢特性** | 智能传输路由器：优先 **LAN 满速直传**，原生 AWDL 优先 **专用 USB / 协处理器**，仅显式授权时才接管内置网卡 | `fd-core::router`, `fd-radio::registry` |
-| **Intel/MTK/Realtek 用户态驱动与协议紧耦合** | 统一 `RadioBackend` trait，彻底解耦射频层与 AWDL/AirDrop 协议栈 | `fd-radio::backend`, `fd-awdl` |
-| **私有 AWDL 逆向维护成本高** | AWDL TLV/调度模块化，预留标准 **Wi-Fi Aware (NAN)** 后端接口 | `fd-awdl`, `fd-radio::registry` |
+## 2. 桌面界面使用
 
-## Workspace 结构
+1. **接收端**：设置“保存目录”，点击 **“启动接收”**（监听端口 `53318`），日志中会显示本机 SHA-256 指纹。
+2. **发送端**：
+   - 将文件拖放到窗口内（或点击 **“选择文件”**）。
+   - 在“接收地址”填入 `<接收端IP>:53318`（本机自测填 `127.0.0.1:53318`）。
+   - 可选：在“对端指纹”填入接收端的 SHA-256 指纹。
+   - 点击 **“TLS 加密发送”**。
 
-- `crates/fd-core`：统一错误类型、接管事务状态机、持久化日志、寄存器安全白名单、智能传输路由器
-- `crates/fd-radio`：`RadioBackend` 抽象、能力声明、多模式注册表、用于测试与仿真的 `MockRadioBackend`
-- `crates/fd-awdl`：AWDL TLV 二进制编解码、Availability Window（AW）时间窗与信道序列（6/44/149）调度、PeerTable
-- `crates/fd-transport`：零入侵 LAN 设备发现信标、文件元数据协议与本地 TCP 传输实现
-- `crates/fd-service`：特权服务强类型 IPC 协议与崩溃恢复看门狗
-- `crates/fd-cli`：命令行入口（`status`、`doctor`、`route`、`recover`、`sim`、`lan-ping`）
+## 3. CLI 常用命令
 
-## 当前阶段说明
+```powershell
+# 查看后端状态与安全自检
+fd-cli status
+fd-cli doctor
 
-当前版本已完成**纯 Rust 零重依赖的核心架构骨架、状态机、协议编解码、恢复看门狗、LAN 基础传输与仿真后端**，所有逻辑均可通过单元测试验证。后续可按平台逐步接入：
+# 生成 / 查看本机 TLS 证书 SHA-256 指纹
+fd-cli fingerprint
 
-1. **Windows 专用 USB 网卡后端**：基于 `nusb`/`rusb` + WinUSB 实现独立射频收发（零影响主网卡）。
-2. **ESP32/Linux 协处理器后端**：经 USB CDC/NCM 将 AWDL 实时时序卸载到外置芯片。
-3. **可选的内置网卡按需接管后端**：在严格遵循 `fd-core::policy` 白名单和 `fd-service::watchdog` 事务日志的前提下接入。
-4. **Wi-Fi Aware (NAN) 标准后端**：面向 iOS 26+ 及新一代跨平台近场直连。
-5. **桌面 UI**：接入 `gpui` 或其他轻量 GUI，以非特权进程通过强类型 IPC 连接 `fd-service`。
+# 发现局域网节点
+fd-cli discover --timeout-ms 1500
 
-## 常用命令
+# 局域网 TLS 加密接收（可选广播本机局域网 IP）
+fd-cli recv --bind 0.0.0.0:53318 --save-dir .\recv --announce-ip <本机IP>
+
+# 局域网 TLS 加密发送（支持断点续传）
+fd-cli send --to <接收端IP>:53318 --file <文件路径> --pin <SHA256指纹>
+
+# 查看本机网卡接管计划 / 演练故障回滚（只读 / Dry-Run）
+fd-cli takeover-plan
+fd-cli takeover-sim
+
+# 只读扫描兼容的专用 USB 网卡
+fd-cli usb-probe
+
+# 检查并恢复遗留接管日志
+fd-cli recover
+```
+
+## 4. 从源码构建与测试
 
 ```bash
 cargo test
-cargo run -p fd-cli -- status
-cargo run -p fd-cli -- doctor
-cargo run -p fd-cli -- route --same-lan --want-native-airdrop
-cargo run -p fd-cli -- sim
-cargo run -p fd-cli -- recover
+cargo build --release -p fd-cli
+```
+
+构建 Windows 轻量桌面界面：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File gui\windows\build_gui.ps1
+```
+
+## 5. 备份与回退原厂驱动
+
+```powershell
+# 备份当前 Wi-Fi 与 VPN 状态（只读）
+powershell -ExecutionPolicy Bypass -File scripts\backup-network-state.ps1
+
+# 预演回退原厂驱动（不修改系统）
+powershell -ExecutionPolicy Bypass -File scripts\restore-normal-driver.ps1 -DryRun
+
+# 实际一键回退原厂驱动（需管理员权限）
+powershell -ExecutionPolicy Bypass -File scripts\restore-normal-driver.ps1
+```
+
+## 6. 卸载
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\uninstall.ps1
 ```

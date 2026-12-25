@@ -19,10 +19,15 @@ typedef struct fd_device_policy {
     uint32_t range_count;
 } fd_device_policy_t;
 
-/* Realtek RTL8922AE (10EC:8922) 受控窗口示例。
- * 实机启用前必须与 rtw89_8922ae 寄存器偏移表逐项核对。 */
+/* Realtek RTL8922AE (10EC:8922) 受控窗口：
+ * 已对齐 Linux torvalds/linux rtw89/reg.h:
+ *   R_BE_HAXI_INIT_CFG1              = 0xB000
+ *   R_BE_HAXI_DMA_STOP1              = 0xB010
+ *   R_BE_HAXI_MST_WDT_TIMEOUT_SEL_V1 = 0xB02C
+ *   R_BE_HAXI_IDCT_MSK               = 0xB0B8
+ *   R_BE_HAXI_IDCT                   = 0xB0BC */
 static const fd_reg_range_t k_rtl8922ae_ranges[] = {
-    { 0, 0x0000u, 0x0200u, true  },
+    { 0, 0xB000u, 0xB100u, true  },
     { 0, 0x0200u, 0x0400u, false },
 };
 

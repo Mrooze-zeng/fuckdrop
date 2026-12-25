@@ -197,9 +197,9 @@ mod tests {
 
         radio.stop().unwrap();
         let writes = &radio.io().writes;
-        // 最后两次写入必须是先置 haxi_dma_stop1 (0x0010)，再清 haxi_init_cfg1 (0x0004)
+        // 最后两次写入必须是先置 haxi_dma_stop1 (0xB010)，再清 haxi_init_cfg1 (0xB000)
         let n = writes.len();
-        assert_eq!(writes[n - 2], (0, 0x0010, 0xFFFF_FFFF));
-        assert_eq!(writes[n - 1], (0, 0x0004, 0x0000));
+        assert_eq!(writes[n - 2], (0, 0xB010, 0xFFFF_FFFF));
+        assert_eq!(writes[n - 1], (0, 0xB000, 0x0000));
     }
 }
