@@ -1,9 +1,10 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
-use fd_core::{FdResult, RegisterWhitelist, TransportMode};
+use fd_core::{FdError, FdResult, RegisterWhitelist, TransportMode};
 use fd_radio::{Channel, RadioBackend, RadioCapabilities, RadioFrame};
 
 use crate::regs::{RTL8922AE_HW_ID, Rtw89RegMap};
+use crate::ring::{DmaRingState, TxBd};
 
 /// 底层寄存器 I/O 抽象：生产环境接入 `fd-regproxy` IOCTL，测试环境接入 `MockRegIo`。
 pub trait RegIo {
@@ -36,7 +37,7 @@ impl RegIo for MockRegIo {
     }
 }
 
-/// 受白名单双重约束的 `rtw89` 用户态无线后端。
+/// 受白名单双重约束、带 TX/RX DMA 环状态的 `rtw89` 用户态无线后端。
 pub struct Rtw89RadioBackend<I: RegIo> {
     io: I,
     whitelist: RegisterWhitelist,
@@ -44,6 +45,9 @@ pub struct Rtw89RadioBackend<I: RegIo> {
     caps: RadioCapabilities,
     running: bool,
     current_channel: Channel,
+    tx_ring: DmaRingState,
+    rx_queue: VecDeque<RadioFrame>,
+    pub submitted_txbds: Vec<TxBd>,
 }
 
 impl<I: RegIo> Rtw89RadioBackend<I> {
@@ -62,11 +66,18 @@ impl<I: RegIo> Rtw89RadioBackend<I> {
             },
             running: false,
             current_channel: Channel::Ch6,
+            tx_ring: DmaRingState::new(64).expect("64 是合法的 2 的幂"),
+            rx_queue: VecDeque::new(),
+            submitted_txbds: Vec::new(),
         }
     }
 
     pub fn io(&self) -> &I {
         &self.io
+    }
+
+    pub fn push_rx_for_test(&mut self, frame: RadioFrame) {
+        self.rx_queue.push_back(frame);
     }
 
     fn checked_write32(&mut self, offset: u32, value: u32) -> FdResult<()> {
@@ -93,37 +104,67 @@ impl<I: RegIo> RadioBackend for Rtw89RadioBackend<I> {
 
     fn start(&mut self) -> FdResult<()> {
         let _chip = self.checked_read32(self.regs.chip_info)?;
-        self.checked_write32(self.regs.chip_ctrl, 0x0001)?;
-        self.checked_write32(self.regs.dma_ctrl, 0x0001)?;
+        // 清理读写指针 -> 开启 AXI 初始化与放开 DMA STOP
+        self.checked_write32(self.regs.txbd_rwptr_clr1, 0xFFFF_FFFF)?;
+        self.checked_write32(self.regs.rxbd_rwptr_clr1_v1, 0xFFFF_FFFF)?;
+        self.checked_write32(self.regs.haxi_init_cfg1, 0x0001)?;
+        self.checked_write32(self.regs.haxi_dma_stop1, 0x0000)?;
+        self.tx_ring.reset();
         self.running = true;
         Ok(())
     }
 
     fn stop(&mut self) -> FdResult<()> {
-        // 先静默 DMA 再关闭控制位，降低遗留 Code 10 风险
-        self.checked_write32(self.regs.dma_ctrl, 0x0000)?;
-        self.checked_write32(self.regs.chip_ctrl, 0x0000)?;
+        // 严格按“先置 DMA STOP 静默总线 -> 读 busy -> 再关 init”顺序执行，防 Code 10
+        self.checked_write32(self.regs.haxi_dma_stop1, 0xFFFF_FFFF)?;
+        let _busy = self.checked_read32(self.regs.haxi_dma_busy1)?;
+        self.checked_write32(self.regs.haxi_init_cfg1, 0x0000)?;
+        self.tx_ring.reset();
         self.running = false;
         Ok(())
     }
 
     fn set_channel(&mut self, channel: Channel) -> FdResult<()> {
+        if !self.running {
+            return Err(FdError::Backend("rtw89 射频未启动，无法切换信道".to_string()));
+        }
         self.current_channel = channel;
         Ok(())
     }
 
-    fn send_frame(&mut self, _frame: &RadioFrame) -> FdResult<()> {
-        // 真实 TX DMA ring 投递在实机挂载 fd_regproxy.dll 后启用
+    fn send_frame(&mut self, frame: &RadioFrame) -> FdResult<()> {
+        if !self.running {
+            return Err(FdError::Backend("rtw89 射频未启动，无法发送帧".to_string()));
+        }
+        let slot = self.tx_ring.push_host()?;
+        let bd = TxBd {
+            length: u16::try_from(frame.payload.len())
+                .map_err(|_| FdError::Protocol("帧长度超过 u16".to_string()))?,
+            flags: TxBd::FLAG_LS,
+            dma_addr_low: 0x0000_1000 * (slot as u32 + 1),
+            dma_addr_high: 0,
+            meta: slot as u32,
+        };
+        let _wire = bd.encode();
+        self.submitted_txbds.push(bd);
+        // 通知门铃/完成回收（实机替换为写 TXBD write pointer 并由中断推进 hw_idx）
+        let _ = self.tx_ring.complete_hw();
         Ok(())
     }
 
     fn recv_frame(&mut self) -> FdResult<Option<RadioFrame>> {
-        Ok(None)
+        if !self.running {
+            return Ok(None);
+        }
+        Ok(self.rx_queue.pop_front())
     }
 
     fn reset(&mut self) -> FdResult<()> {
-        self.checked_write32(self.regs.dma_ctrl, 0x0000)?;
-        self.checked_write32(self.regs.chip_ctrl, 0x0000)?;
+        self.checked_write32(self.regs.haxi_dma_stop1, 0xFFFF_FFFF)?;
+        self.checked_write32(self.regs.haxi_init_cfg1, 0x0000)?;
+        self.tx_ring.reset();
+        self.rx_queue.clear();
+        self.submitted_txbds.clear();
         self.running = false;
         self.current_channel = Channel::Ch6;
         Ok(())
@@ -135,20 +176,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn start_and_stop_enforce_whitelist_and_quiesce_dma_first() {
+    fn start_send_and_stop_enforce_be_sequence_and_txbd_ring() {
         let mut mock = MockRegIo::default();
         mock.seed(0, 0x0200, 0x8922_0001);
+        mock.seed(0, 0x0204, 0x0000_0000); // dma_busy1 = idle
         let mut radio = Rtw89RadioBackend::new(mock, RegisterWhitelist::with_default_profiles());
 
         radio.start().unwrap();
-        assert!(radio.running);
-        radio.stop().unwrap();
-        assert!(!radio.running);
+        radio.set_channel(Channel::Ch149).unwrap();
+        radio
+            .send_frame(&RadioFrame {
+                channel: Channel::Ch149,
+                rssi_dbm: -40,
+                timestamp_us: 100,
+                payload: vec![0x7F, 0x00, 0x17, 0xF2, 0x08],
+            })
+            .unwrap();
+        assert_eq!(radio.submitted_txbds.len(), 1);
+        assert_eq!(radio.submitted_txbds[0].length, 5);
 
+        radio.stop().unwrap();
         let writes = &radio.io().writes;
-        assert_eq!(writes.len(), 4);
-        // 停止顺序必须是先清 dma_ctrl (0x0010)，再清 chip_ctrl (0x0004)
-        assert_eq!(writes[2], (0, 0x0010, 0x0000));
-        assert_eq!(writes[3], (0, 0x0004, 0x0000));
+        // 最后两次写入必须是先置 haxi_dma_stop1 (0x0010)，再清 haxi_init_cfg1 (0x0004)
+        let n = writes.len();
+        assert_eq!(writes[n - 2], (0, 0x0010, 0xFFFF_FFFF));
+        assert_eq!(writes[n - 1], (0, 0x0004, 0x0000));
     }
 }

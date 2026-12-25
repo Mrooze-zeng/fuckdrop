@@ -30,6 +30,8 @@ typedef struct _FD_DEVICE_CONTEXT {
     uint16_t device_id;
     PVOID    bar0_va;
     SIZE_T   bar0_len;
+    PVOID    dma_ring_va;
+    SIZE_T   dma_ring_len;
 } FD_DEVICE_CONTEXT, *PFD_DEVICE_CONTEXT;
 
 WDF_DECLARE_CONTEXT_TYPE_WITH_NAME(FD_DEVICE_CONTEXT, FdGetDeviceContext)
@@ -80,6 +82,8 @@ FdEvtDeviceAdd(
     ctx->device_id = 0x8922u;
     ctx->bar0_va = NULL;
     ctx->bar0_len = 0;
+    ctx->dma_ring_va = NULL;
+    ctx->dma_ring_len = 0;
 
     status = WdfDeviceCreateDeviceInterface(device, &GUID_DEVINTERFACE_FD_REGPROXY, NULL);
     if (!NT_SUCCESS(status)) {
@@ -134,6 +138,11 @@ FdEvtReleaseHardware(
 {
     UNREFERENCED_PARAMETER(ResourcesTranslated);
     PFD_DEVICE_CONTEXT ctx = FdGetDeviceContext(Device);
+    if (ctx->dma_ring_va != NULL) {
+        VirtualFree(ctx->dma_ring_va, 0, MEM_RELEASE);
+        ctx->dma_ring_va = NULL;
+        ctx->dma_ring_len = 0;
+    }
     if (ctx->bar0_va != NULL) {
         WdfDeviceUnmapIoSpace(Device, ctx->bar0_va, ctx->bar0_len);
         ctx->bar0_va = NULL;
@@ -204,8 +213,29 @@ FdEvtIoDeviceControl(
             WdfRequestComplete(Request, STATUS_ACCESS_DENIED);
             return;
         }
-        /* 仅校验预算；真实物理页锁定与 DMA 环在接入 rtw89_8922ae 后端时挂载。 */
-        status = STATUS_NOT_SUPPORTED;
+        fd_dma_alloc_resp_t *resp = NULL;
+        status = WdfRequestRetrieveOutputBuffer(Request, sizeof(*resp), (PVOID *)&resp, &len);
+        if (!NT_SUCCESS(status)) {
+            WdfRequestComplete(Request, status);
+            return;
+        }
+        if (ctx->dma_ring_va != NULL) {
+            VirtualFree(ctx->dma_ring_va, 0, MEM_RELEASE);
+            ctx->dma_ring_va = NULL;
+            ctx->dma_ring_len = 0;
+        }
+        PVOID mem = VirtualAlloc(NULL, req->requested_bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if (mem == NULL) {
+            status = STATUS_INSUFFICIENT_RESOURCES;
+        } else {
+            ctx->dma_ring_va = mem;
+            ctx->dma_ring_len = req->requested_bytes;
+            resp->user_va = (uint64_t)(ULONG_PTR)mem;
+            resp->allocated_bytes = req->requested_bytes;
+            resp->reserved = 0;
+            info = sizeof(*resp);
+            status = STATUS_SUCCESS;
+        }
     }
 
     WdfRequestCompleteWithInformation(Request, status, info);

@@ -24,4 +24,10 @@ typedef struct fd_dma_alloc_req {
     uint32_t alignment;
 } fd_dma_alloc_req_t;
 
+typedef struct fd_dma_alloc_resp {
+    uint64_t user_va;
+    uint32_t allocated_bytes;
+    uint32_t reserved;
+} fd_dma_alloc_resp_t;
+
 #endif /* FD_REGPROXY_IOCTL_H */

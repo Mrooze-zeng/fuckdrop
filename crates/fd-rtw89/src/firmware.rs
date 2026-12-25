@@ -1,5 +1,9 @@
 use fd_core::{FdError, FdResult};
 
+/// 常见 `rtw89` 子固件类型标识。
+pub const FW_TYPE_NORMAL: u8 = 1;
+pub const FW_TYPE_WOWLAN: u8 = 3;
+
 /// Linux `rtw89` multi-firmware 条目（16 字节 `struct rtw89_mfw_info`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MfwEntry {
@@ -16,6 +20,14 @@ pub struct FwHeaderSummary {
     pub sig: u8,
     pub fw_count: u8,
     pub entries: Vec<MfwEntry>,
+}
+
+/// 用于 H2D / DMA 环投递的固件分块。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FwChunk<'a> {
+    pub index: usize,
+    pub offset: usize,
+    pub data: &'a [u8],
 }
 
 /// 解析并严格校验真实 Linux `rtw89` multi-firmware (`mfw_hdr`) 头部。
@@ -71,27 +83,93 @@ pub fn parse_fw_header(blob: &[u8]) -> FdResult<FwHeaderSummary> {
     })
 }
 
+/// 按芯片版本（`cv`）与固件类型（如 `FW_TYPE_NORMAL`）筛选最匹配的子固件条目。
+pub fn select_firmware_entry(
+    summary: &FwHeaderSummary,
+    target_cv: u8,
+    fw_type: u8,
+) -> FdResult<MfwEntry> {
+    if let Some(exact) = summary
+        .entries
+        .iter()
+        .copied()
+        .find(|e| e.cv == target_cv && e.fw_type == fw_type)
+    {
+        return Ok(exact);
+    }
+    Err(FdError::Protocol(format!(
+        "未找到匹配的 rtw89 子固件: cv={target_cv}, fw_type={fw_type}"
+    )))
+}
+
+/// 安全切片出指定 `MfwEntry` 对应的原始二进制载荷。
+pub fn slice_firmware_entry<'a>(blob: &'a [u8], entry: &MfwEntry) -> FdResult<&'a [u8]> {
+    let start = entry.shift as usize;
+    let end = start
+        .checked_add(entry.size as usize)
+        .ok_or_else(|| FdError::Protocol("子固件切片偏移溢出".to_string()))?;
+    if end > blob.len() {
+        return Err(FdError::Protocol("子固件切片越界".to_string()));
+    }
+    Ok(&blob[start..end])
+}
+
+/// 将子固件载荷切分为适合 PCIe H2D DMA 投递的分块序列。
+pub fn fw_download_chunks<'a>(section: &'a [u8], max_chunk_bytes: usize) -> FdResult<Vec<FwChunk<'a>>> {
+    if max_chunk_bytes == 0 || max_chunk_bytes % 4 != 0 {
+        return Err(FdError::Protocol(
+            "固件分块大小必须为正数且 4 字节对齐".to_string(),
+        ));
+    }
+    let mut chunks = Vec::new();
+    let mut offset = 0usize;
+    let mut index = 0usize;
+    while offset < section.len() {
+        let end = (offset + max_chunk_bytes).min(section.len());
+        chunks.push(FwChunk {
+            index,
+            offset,
+            data: &section[offset..end],
+        });
+        offset = end;
+        index += 1;
+    }
+    Ok(chunks)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn parses_valid_mfw_header_and_rejects_bad_sig() {
+    fn parses_selects_slices_and_chunks_mfw() {
         assert!(parse_fw_header(&[0u8; 8]).is_err());
 
-        let mut blob = vec![0u8; 128];
+        let mut blob = vec![0u8; 160];
         blob[0] = 0xFF;
-        blob[1] = 0x01;
-        blob[16] = 0x00; // cv
-        blob[17] = 0x01; // fw_type
-        blob[20..24].copy_from_slice(&0x20u32.to_le_bytes()); // shift
-        blob[24..28].copy_from_slice(&0x40u32.to_le_bytes()); // size
+        blob[1] = 0x02;
+        // entry 0: cv=0, type=NORMAL, shift=0x30, size=0x28
+        blob[16] = 0;
+        blob[17] = FW_TYPE_NORMAL;
+        blob[20..24].copy_from_slice(&0x30u32.to_le_bytes());
+        blob[24..28].copy_from_slice(&0x28u32.to_le_bytes());
+        // entry 1: cv=1, type=NORMAL, shift=0x58, size=0x20
+        blob[32] = 1;
+        blob[33] = FW_TYPE_NORMAL;
+        blob[36..40].copy_from_slice(&0x58u32.to_le_bytes());
+        blob[40..44].copy_from_slice(&0x20u32.to_le_bytes());
+        blob[0x30] = 0xAA;
 
         let hdr = parse_fw_header(&blob).unwrap();
-        assert_eq!(hdr.sig, 0xFF);
-        assert_eq!(hdr.fw_count, 1);
-        assert_eq!(hdr.entries[0].shift, 0x20);
-        assert_eq!(hdr.entries[0].size, 0x40);
+        let entry = select_firmware_entry(&hdr, 0, FW_TYPE_NORMAL).unwrap();
+        let section = slice_firmware_entry(&blob, &entry).unwrap();
+        assert_eq!(section.len(), 0x28);
+        assert_eq!(section[0], 0xAA);
+
+        let chunks = fw_download_chunks(section, 16).unwrap();
+        assert_eq!(chunks.len(), 3); // 16 + 16 + 8
+        assert_eq!(chunks[2].data.len(), 8);
+        assert!(fw_download_chunks(section, 15).is_err());
 
         blob[0] = 0x00;
         assert!(parse_fw_header(&blob).is_err());
