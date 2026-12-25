@@ -76,14 +76,21 @@ impl RegisterWhitelist {
             name: "Realtek 8922AE WiFi 7 (rtwlane711)".to_string(),
             max_dma_bytes: 16 * 1024 * 1024,
             allowed_ranges: vec![
-                // 已对齐 Linux torvalds/linux rtw89/reg.h: R_BE_HAXI_INIT_CFG1=0xB000, R_BE_HAXI_DMA_STOP1=0xB010
+                // 已对齐 Linux rtw89/reg.h BE 系统上电控制窗口 (SYS_ISO_CTRL..WCPU_FW_CTRL)
+                RegisterRange {
+                    bar_index: 0,
+                    start_offset: 0x0000,
+                    end_offset: 0x0200,
+                    allow_write: true,
+                },
+                // 已对齐 Linux rtw89/reg.h BE HAXI/DMA 控制窗口 (HAXI_INIT_CFG1=0xB000, HAXI_DMA_STOP1=0xB010)
                 RegisterRange {
                     bar_index: 0,
                     start_offset: 0xB000,
                     end_offset: 0xB100,
                     allow_write: true,
                 },
-                // 仅允许读取的设备状态/信息窗口（待实机进一步收紧）
+                // 仅允许读取的设备状态/信息窗口
                 RegisterRange {
                     bar_index: 0,
                     start_offset: 0x0200,

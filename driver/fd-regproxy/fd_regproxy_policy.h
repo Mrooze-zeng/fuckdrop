@@ -19,14 +19,23 @@ typedef struct fd_device_policy {
     uint32_t range_count;
 } fd_device_policy_t;
 
-/* Realtek RTL8922AE (10EC:8922) 受控窗口：
- * 已对齐 Linux torvalds/linux rtw89/reg.h:
- *   R_BE_HAXI_INIT_CFG1              = 0xB000
- *   R_BE_HAXI_DMA_STOP1              = 0xB010
- *   R_BE_HAXI_MST_WDT_TIMEOUT_SEL_V1 = 0xB02C
- *   R_BE_HAXI_IDCT_MSK               = 0xB0B8
- *   R_BE_HAXI_IDCT                   = 0xB0BC */
+/* Realtek RTL8922AE (10EC:8922) 受控窗口（已对齐 Linux rtw89/reg.h）：
+ *   0x0000..0x0200 系统上电控制区：
+ *     R_BE_SYS_ISO_CTRL    = 0x0000
+ *     R_BE_SYS_CLK_CTRL    = 0x0008
+ *     R_BE_RSV_CTRL        = 0x001C
+ *     R_BE_PLATFORM_ENABLE = 0x0088
+ *     R_BE_PMC_DBG_CTRL2   = 0x00CC
+ *     R_BE_SYS_CFG5        = 0x0170
+ *     R_BE_WCPU_FW_CTRL    = 0x01E0
+ *   0xB000..0xB100 HAXI/DMA 控制区：
+ *     R_BE_HAXI_INIT_CFG1              = 0xB000
+ *     R_BE_HAXI_DMA_STOP1              = 0xB010
+ *     R_BE_HAXI_MST_WDT_TIMEOUT_SEL_V1 = 0xB02C
+ *     R_BE_HAXI_IDCT_MSK               = 0xB0B8
+ *     R_BE_HAXI_IDCT                   = 0xB0BC */
 static const fd_reg_range_t k_rtl8922ae_ranges[] = {
+    { 0, 0x0000u, 0x0200u, true  },
     { 0, 0xB000u, 0xB100u, true  },
     { 0, 0x0200u, 0x0400u, false },
 };

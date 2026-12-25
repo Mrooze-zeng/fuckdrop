@@ -66,17 +66,30 @@ int main(void) {
         printf("IOCTL_FD_GET_CAPS failed: %lu\n", GetLastError());
     }
 
-    const uint32_t offsets[2] = { 0xB000u, 0xB010u };
-    for (int i = 0; i < 2; ++i) {
+    const struct { uint32_t offset; const char *name; } regs[] = {
+        { 0x0000u, "R_BE_SYS_ISO_CTRL" },
+        { 0x0008u, "R_BE_SYS_CLK_CTRL" },
+        { 0x001Cu, "R_BE_RSV_CTRL" },
+        { 0x0088u, "R_BE_PLATFORM_ENABLE" },
+        { 0x01E0u, "R_BE_WCPU_FW_CTRL" },
+        { 0xB000u, "R_BE_HAXI_INIT_CFG1" },
+        { 0xB010u, "R_BE_HAXI_DMA_STOP1" },
+    };
+    for (size_t i = 0; i < sizeof(regs) / sizeof(regs[0]); ++i) {
         fd_reg_access_req_t req = {0};
         req.bar_index = 0;
-        req.offset = offsets[i];
+        req.offset = regs[i].offset;
         req.width = 4;
         uint32_t val = 0;
         if (DeviceIoControl(h, IOCTL_FD_REG_READ32, &req, sizeof(req), &val, sizeof(val), &ret, NULL)) {
-            printf("READ32 BAR0+0x%04X = 0x%08X\n", offsets[i], val);
+            const char *tag = (val == 0xEAEAEAEAu) ? "POWER_GATED" :
+                              (val == 0xDEADBEEFu) ? "DEAD_BEEF" :
+                              (val == 0xFFFFFFFFu) ? "DISCONNECTED" : "ALIVE";
+            printf("READ32 BAR0+0x%04X (%-20s) = 0x%08X [%s]\n",
+                   regs[i].offset, regs[i].name, val, tag);
         } else {
-            printf("READ32 BAR0+0x%04X failed: %lu\n", offsets[i], GetLastError());
+            printf("READ32 BAR0+0x%04X (%-20s) failed: %lu\n",
+                   regs[i].offset, regs[i].name, GetLastError());
         }
     }
 
