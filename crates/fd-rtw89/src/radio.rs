@@ -37,6 +37,29 @@ impl RegIo for MockRegIo {
     }
 }
 
+/// Realtek `rtw89` 硬件总线特征返回码。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChipBusState {
+    /// 正常上电可访问
+    Powered,
+    /// `0xEAEAEAEA`: MAC 处于未上电/低功耗隔离态（IPS/power-gated）
+    PowerGated,
+    /// `0xDEADBEEF`: 芯片异常/硬故障状态
+    DeadBeef,
+    /// `0xFFFFFFFF`: PCIe 总线断开或设备不可达
+    Disconnected,
+}
+
+/// 根据 BAR0 读取到的 32 位寄存器值判定芯片当前真实总线状态。
+pub fn classify_bus_value(val: u32) -> ChipBusState {
+    match val {
+        0xEAEA_EAEA => ChipBusState::PowerGated,
+        0xDEAD_BEEF => ChipBusState::DeadBeef,
+        0xFFFF_FFFF => ChipBusState::Disconnected,
+        _ => ChipBusState::Powered,
+    }
+}
+
 /// 受白名单双重约束、带 TX/RX DMA 环状态的 `rtw89` 用户态无线后端。
 pub struct Rtw89RadioBackend<I: RegIo> {
     io: I,
@@ -103,7 +126,25 @@ impl<I: RegIo> RadioBackend for Rtw89RadioBackend<I> {
     }
 
     fn start(&mut self) -> FdResult<()> {
-        let _chip = self.checked_read32(self.regs.chip_info)?;
+        let haxi_val = self.checked_read32(self.regs.haxi_init_cfg1)?;
+        match classify_bus_value(haxi_val) {
+            ChipBusState::PowerGated => {
+                return Err(FdError::Backend(
+                    "检测到 0xEAEAEAEA：RTL8922AE 当前处于未上电/低功耗隔离态，需先执行 mac_power_on".to_string(),
+                ));
+            }
+            ChipBusState::DeadBeef => {
+                return Err(FdError::Backend(
+                    "检测到 0xDEADBEEF：RTL8922AE 处于硬故障状态，请执行复位恢复".to_string(),
+                ));
+            }
+            ChipBusState::Disconnected => {
+                return Err(FdError::Backend(
+                    "检测到 0xFFFFFFFF：PCIe 总线不可达".to_string(),
+                ));
+            }
+            ChipBusState::Powered => {}
+        }
         // 清理读写指针 -> 开启 AXI 初始化与放开 DMA STOP
         self.checked_write32(self.regs.txbd_rwptr_clr1, 0xFFFF_FFFF)?;
         self.checked_write32(self.regs.rxbd_rwptr_clr1_v1, 0xFFFF_FFFF)?;
@@ -201,5 +242,14 @@ mod tests {
         let n = writes.len();
         assert_eq!(writes[n - 2], (0, 0xB010, 0xFFFF_FFFF));
         assert_eq!(writes[n - 1], (0, 0xB000, 0x0000));
+    }
+
+    #[test]
+    fn start_refuses_when_chip_reports_eaeaeaea_power_gated() {
+        let mut mock = MockRegIo::default();
+        mock.seed(0, 0xB000, 0xEAEA_EAEA);
+        let mut radio = Rtw89RadioBackend::new(mock, RegisterWhitelist::with_default_profiles());
+        assert!(radio.start().is_err());
+        assert!(radio.io().writes.is_empty());
     }
 }
