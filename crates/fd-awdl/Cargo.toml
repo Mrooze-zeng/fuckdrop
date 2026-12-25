@@ -1,0 +1,9 @@
+[package]
+name = "fd-awdl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fd-core = { path = "../fd-core" }
+fd-radio = { path = "../fd-radio" }

@@ -1,0 +1,47 @@
+name: Windows Release Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build fd-cli (release)
+        run: cargo build --release --locked -p fd-cli
+
+      - name: Build fuckdrop-gui.exe
+        shell: pwsh
+        run: .\gui\windows\build_gui.ps1 -OutExe "${{ runner.temp }}\fuckdrop-gui.exe"
+
+      - name: Stage unsigned artifacts for signing
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-stage | Out-Null
+          Copy-Item target\release\fd-cli.exe dist-stage\
+          Copy-Item "${{ runner.temp }}\fuckdrop-gui.exe" dist-stage\
+          Copy-Item scripts\backup-network-state.ps1 dist-stage\
+          Copy-Item scripts\restore-normal-driver.ps1 dist-stage\
+          Copy-Item scripts\packaging\install.ps1 dist-stage\
+          Copy-Item scripts\packaging\uninstall.ps1 dist-stage\
+          Copy-Item scripts\packaging\menu.ps1 dist-stage\
+          Copy-Item scripts\packaging\start.bat dist-stage\
+          Copy-Item README.md dist-stage\
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuckdrop-windows-x64-unsigned
+          path: dist-stage/

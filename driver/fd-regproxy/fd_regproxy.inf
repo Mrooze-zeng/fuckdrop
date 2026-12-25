@@ -1,0 +1,61 @@
+;
+; fd_regproxy.inf — 受白名单约束的 UMDF 2.x 代理驱动模板 (仅用于编译/审计)
+; 注意：切勿在未验证回滚机制与寄存器白名单前安装到正在联网的主网卡！
+;
+
+[Version]
+Signature="$Windows NT$"
+Class=Net
+ClassGuid={4d36e972-e325-11ce-bfc1-08002be10318}
+Provider=%ManufacturerName%
+CatalogFile=fd_regproxy.cat
+DriverVer=12/25/2026,0.1.0.0
+PnpLockdown=1
+
+[Manufacturer]
+%ManufacturerName%=Standard,NTamd64.10.0...19041
+
+[Standard.NTamd64.10.0...19041]
+%DeviceDesc%=FdRegProxy_Install, PCI\VEN_10EC&DEV_8922
+
+[SourceDisksFiles]
+fd_regproxy.dll=1
+
+[SourceDisksNames]
+1=%DiskName%
+
+[DestinationDirs]
+UMDriverCopy=12,UMDF
+
+[UMDriverCopy]
+fd_regproxy.dll
+
+[FdRegProxy_Install.NT]
+CopyFiles=UMDriverCopy
+
+[FdRegProxy_Install.NT.Services]
+AddService=WUDFRd,0x000001fa,WUDFRD_ServiceInstall
+
+[WUDFRD_ServiceInstall]
+DisplayName=%WudfRdDisplayName%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%12%\WUDFRd.sys
+
+[FdRegProxy_Install.NT.Wdf]
+UmdfService=fd_regproxy,FdRegProxy_Umdf
+UmdfServiceOrder=fd_regproxy
+UmdfDirectHardwareAccess=AllowDirectHardwareAccess
+UmdfRegisterAccessMode=RegisterAccessUsingUserModeMapping
+UmdfKernelModeClientPolicy=AllowKernelModeClients
+
+[FdRegProxy_Umdf]
+UmdfLibraryVersion=2.33.0
+ServiceBinary=%12%\UMDF\fd_regproxy.dll
+
+[Strings]
+ManufacturerName="fuckdrop"
+DeviceDesc="fuckdrop UMDF Whitelisted RegProxy (RTL8922AE)"
+DiskName="fuckdrop Driver Build Disk"
+WudfRdDisplayName="Windows Driver Foundation - User-mode Driver Framework Reflector"

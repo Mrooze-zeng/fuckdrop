@@ -1,0 +1,8 @@
+[package]
+name = "fd-radio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fd-core = { path = "../fd-core" }

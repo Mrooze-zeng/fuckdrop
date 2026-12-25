@@ -1,0 +1,16 @@
+; Microsoft Partner Center Attestation / WHQL 提交包定义 (makecab /f fd_regproxy.ddf)
+.OPTION EXPLICIT
+.Set CabinetFileCountThreshold=0
+.Set FolderFileCountThreshold=0
+.Set FolderSizeThreshold=0
+.Set MaxCabinetSize=0
+.Set MaxDiskFileCount=0
+.Set MaxDiskSize=0
+.Set CompressionType=MSZIP
+.Set Cabinet=on
+.Set Compress=on
+.Set CabinetNameTemplate=fd_regproxy_submission.cab
+.Set DestinationDir=fd_regproxy
+
+"build\fd_regproxy.dll"
+"fd_regproxy.inf"

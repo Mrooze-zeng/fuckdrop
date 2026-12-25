@@ -1,0 +1,14 @@
+[package]
+name = "fd-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fd-awdl = { path = "../fd-awdl" }
+fd-core = { path = "../fd-core" }
+fd-radio = { path = "../fd-radio" }
+fd-service = { path = "../fd-service" }
+fd-transport = { path = "../fd-transport" }
+fd-win-takeover = { path = "../fd-win-takeover" }
+fd-usb-winusb = { path = "../fd-usb-winusb" }

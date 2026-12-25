@@ -1,0 +1,31 @@
+# Rust / Cargo build artifacts
+/target/
+**/*.rs.bk
+
+# Distribution & binary outputs
+/dist/
+*.exe
+*.dll
+*.lib
+*.exp
+*.obj
+*.cab
+*.cat
+*.cer
+
+# Local runtime state, keys & backups
+recv/
+*.pem
+*.key
+*.journal
+*.fdpart
+*.fdmeta
+network_backup.json
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+setup.inf
+setup.rpt

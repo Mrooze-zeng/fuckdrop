@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/fd-core",
+    "crates/fd-radio",
+    "crates/fd-awdl",
+    "crates/fd-airdrop",
+    "crates/fd-transport",
+    "crates/fd-service",
+    "crates/fd-win-takeover",
+    "crates/fd-rtw89",
+    "crates/fd-usb-winusb",
+    "crates/fd-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-2.0-or-later"
