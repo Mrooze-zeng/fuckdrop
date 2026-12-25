@@ -236,6 +236,18 @@ FdEvtIoDeviceControl(
             info = sizeof(*resp);
             status = STATUS_SUCCESS;
         }
+    } else if (IoControlCode == IOCTL_FD_GET_CAPS) {
+        fd_device_caps_t *caps = NULL;
+        size_t len = 0;
+        status = WdfRequestRetrieveOutputBuffer(Request, sizeof(*caps), (PVOID *)&caps, &len);
+        if (NT_SUCCESS(status)) {
+            caps->vendor_id = ctx->vendor_id;
+            caps->device_id = ctx->device_id;
+            caps->bar0_len = (uint32_t)ctx->bar0_len;
+            caps->max_dma_bytes = 16u * 1024u * 1024u;
+            caps->policy_version = 1u;
+            info = sizeof(*caps);
+        }
     }
 
     WdfRequestCompleteWithInformation(Request, status, info);

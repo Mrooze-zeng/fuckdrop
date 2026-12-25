@@ -1,21 +1,30 @@
 ;
-; fd_regproxy.inf — 受白名单约束的 UMDF 2.x 代理驱动模板 (仅用于编译/审计)
-; 注意：切勿在未验证回滚机制与寄存器白名单前安装到正在联网的主网卡！
+; fd_regproxy.inf — 受白名单约束的 UMDF 2.33 代理驱动
+; 使用独立设备类 FuckDropRadio，排名低于原厂驱动，默认绝不会自动抢占 Wi-Fi。
 ;
 
 [Version]
 Signature="$Windows NT$"
-Class=Net
-ClassGuid={4d36e972-e325-11ce-bfc1-08002be10318}
+Class=FuckDropRadio
+ClassGuid={8F3A2B1C-4D5E-4678-9A0B-1C2D3E4F8922}
 Provider=%ManufacturerName%
 CatalogFile=fd_regproxy.cat
-DriverVer=12/25/2026,0.1.0.0
+DriverVer=12/25/2026,0.1.1.0
 PnpLockdown=1
 
-[Manufacturer]
-%ManufacturerName%=Standard,NTamd64.10.0...19041
+[ClassInstall32]
+AddReg=Class_AddReg
 
-[Standard.NTamd64.10.0...19041]
+[Class_AddReg]
+HKR,,,,%ClassName%
+HKR,,Icon,,"-5"
+
+[Manufacturer]
+%ManufacturerName%=Models,NTamd64.10.0...19041
+
+[Models.NTamd64.10.0...19041]
+%DeviceDesc%=FdRegProxy_Install, PCI\VEN_10EC&DEV_8922&CC_028000
+%DeviceDesc%=FdRegProxy_Install, PCI\VEN_10EC&DEV_8922&CC_0280
 %DeviceDesc%=FdRegProxy_Install, PCI\VEN_10EC&DEV_8922
 
 [SourceDisksFiles]
@@ -56,6 +65,7 @@ ServiceBinary=%12%\UMDF\fd_regproxy.dll
 
 [Strings]
 ManufacturerName="fuckdrop"
+ClassName="fuckdrop Radio Proxies"
 DeviceDesc="fuckdrop UMDF Whitelisted RegProxy (RTL8922AE)"
 DiskName="fuckdrop Driver Build Disk"
 WudfRdDisplayName="Windows Driver Foundation - User-mode Driver Framework Reflector"

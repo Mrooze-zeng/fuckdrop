@@ -30,4 +30,12 @@ typedef struct fd_dma_alloc_resp {
     uint32_t reserved;
 } fd_dma_alloc_resp_t;
 
+typedef struct fd_device_caps {
+    uint16_t vendor_id;
+    uint16_t device_id;
+    uint32_t bar0_len;
+    uint32_t max_dma_bytes;
+    uint32_t policy_version;
+} fd_device_caps_t;
+
 #endif /* FD_REGPROXY_IOCTL_H */
