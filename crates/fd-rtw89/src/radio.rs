@@ -3,7 +3,11 @@ use std::collections::{HashMap, VecDeque};
 use fd_core::{FdError, FdResult, RegisterWhitelist, TransportMode};
 use fd_radio::{Channel, RadioBackend, RadioCapabilities, RadioFrame};
 
-use crate::regs::{RTL8922AE_HW_ID, Rtw89RegMap};
+use crate::regs::{
+    B_BE_AFSM_PCIE_SUS_EN, B_BE_AFSM_WLSUS_EN, B_BE_APDM_HPDN, B_BE_APFM_SWLPS,
+    B_BE_DIS_WLBT_LPSEN_LOPC, B_BE_DIS_WLBT_PDNSUSEN_SOPC, B_BE_EN_WLON, B_BE_RDY_SYSPWR,
+    R_BE_SYS_PW_CTRL, R_BE_WLLPS_CTRL, RTL8922AE_HW_ID, Rtw89RegMap,
+};
 use crate::ring::{DmaRingState, TxBd};
 
 /// 底层寄存器 I/O 抽象：生产环境接入 `fd-regproxy` IOCTL，测试环境接入 `MockRegIo`。
@@ -113,6 +117,39 @@ impl<I: RegIo> Rtw89RadioBackend<I> {
         self.whitelist
             .check_register_access(RTL8922AE_HW_ID, self.regs.bar_index, offset, 4, false)?;
         self.io.read32(self.regs.bar_index, offset)
+    }
+
+    fn clear_bits(&mut self, offset: u32, mask: u32) -> FdResult<()> {
+        let cur = self.checked_read32(offset)?;
+        self.checked_write32(offset, cur & !mask)
+    }
+
+    fn set_bits(&mut self, offset: u32, mask: u32) -> FdResult<()> {
+        let cur = self.checked_read32(offset)?;
+        self.checked_write32(offset, cur | mask)
+    }
+
+    /// 对应官方 `rtw8922a_pwr_on_func` 前半段：从 AON 域唤醒 WL 系统电源。
+    pub fn power_on_wl_domain(&mut self, max_polls: usize) -> FdResult<()> {
+        self.clear_bits(R_BE_SYS_PW_CTRL, B_BE_AFSM_WLSUS_EN | B_BE_AFSM_PCIE_SUS_EN)?;
+        self.set_bits(R_BE_SYS_PW_CTRL, B_BE_DIS_WLBT_PDNSUSEN_SOPC)?;
+        self.set_bits(R_BE_WLLPS_CTRL, B_BE_DIS_WLBT_LPSEN_LOPC)?;
+        self.clear_bits(R_BE_SYS_PW_CTRL, B_BE_APDM_HPDN)?;
+        self.clear_bits(R_BE_SYS_PW_CTRL, B_BE_APFM_SWLPS)?;
+
+        let mut ready = false;
+        for _ in 0..max_polls.max(1) {
+            if self.checked_read32(R_BE_SYS_PW_CTRL)? & B_BE_RDY_SYSPWR != 0 {
+                ready = true;
+                break;
+            }
+        }
+        if !ready {
+            return Err(FdError::Backend("等待 B_BE_RDY_SYSPWR 就绪超时".to_string()));
+        }
+
+        self.set_bits(R_BE_SYS_PW_CTRL, B_BE_EN_WLON)?;
+        Ok(())
     }
 }
 
@@ -251,5 +288,25 @@ mod tests {
         let mut radio = Rtw89RadioBackend::new(mock, RegisterWhitelist::with_default_profiles());
         assert!(radio.start().is_err());
         assert!(radio.io().writes.is_empty());
+    }
+
+    #[test]
+    fn power_on_wl_domain_follows_official_bit_sequence() {
+        let mut mock = MockRegIo::default();
+        mock.seed(
+            0,
+            R_BE_SYS_PW_CTRL,
+            B_BE_RDY_SYSPWR | B_BE_AFSM_WLSUS_EN | B_BE_APDM_HPDN | B_BE_APFM_SWLPS,
+        );
+        mock.seed(0, R_BE_WLLPS_CTRL, 0);
+        let mut radio = Rtw89RadioBackend::new(mock, RegisterWhitelist::with_default_profiles());
+
+        radio.power_on_wl_domain(4).unwrap();
+        let final_pw = radio.io.read32(0, R_BE_SYS_PW_CTRL).unwrap();
+        assert_ne!(final_pw & B_BE_EN_WLON, 0);
+        assert_ne!(final_pw & B_BE_DIS_WLBT_PDNSUSEN_SOPC, 0);
+        assert_eq!(final_pw & B_BE_AFSM_WLSUS_EN, 0);
+        assert_eq!(final_pw & B_BE_APDM_HPDN, 0);
+        assert_eq!(final_pw & B_BE_APFM_SWLPS, 0);
     }
 }

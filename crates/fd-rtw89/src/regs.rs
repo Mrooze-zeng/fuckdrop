@@ -16,9 +16,11 @@
 pub const RTL8922AE_HW_ID: &str = "PCI\\VEN_10EC&DEV_8922";
 
 pub const R_BE_SYS_ISO_CTRL: u32 = 0x0000;
+pub const R_BE_SYS_PW_CTRL: u32 = 0x0004;
 pub const R_BE_SYS_CLK_CTRL: u32 = 0x0008;
 pub const R_BE_RSV_CTRL: u32 = 0x001C;
 pub const R_BE_PLATFORM_ENABLE: u32 = 0x0088;
+pub const R_BE_WLLPS_CTRL: u32 = 0x0090;
 pub const R_BE_PMC_DBG_CTRL2: u32 = 0x00CC;
 pub const R_BE_SYS_CFG5: u32 = 0x0170;
 pub const R_BE_WCPU_FW_CTRL: u32 = 0x01E0;
@@ -27,6 +29,18 @@ pub const R_BE_HAXI_DMA_STOP1: u32 = 0xB010;
 pub const R_BE_HAXI_MST_WDT_TIMEOUT_SEL_V1: u32 = 0xB02C;
 pub const R_BE_HAXI_IDCT_MSK: u32 = 0xB0B8;
 pub const R_BE_HAXI_IDCT: u32 = 0xB0BC;
+
+// R_BE_SYS_PW_CTRL (0x0004) 官方位定义
+pub const B_BE_DIS_WLBT_PDNSUSEN_SOPC: u32 = 1 << 18;
+pub const B_BE_RDY_SYSPWR: u32 = 1 << 17;
+pub const B_BE_EN_WLON: u32 = 1 << 16;
+pub const B_BE_APDM_HPDN: u32 = 1 << 15;
+pub const B_BE_AFSM_PCIE_SUS_EN: u32 = 1 << 12;
+pub const B_BE_AFSM_WLSUS_EN: u32 = 1 << 11;
+pub const B_BE_APFM_SWLPS: u32 = 1 << 10;
+
+// R_BE_WLLPS_CTRL (0x0090) 官方位定义
+pub const B_BE_DIS_WLBT_LPSEN_LOPC: u32 = 1 << 1;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Rtw89RegMap {
