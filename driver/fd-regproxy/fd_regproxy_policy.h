@@ -38,6 +38,7 @@ static const fd_reg_range_t k_rtl8922ae_ranges[] = {
     { 0, 0x0000u, 0x0200u, true  },
     { 0, 0xB000u, 0xB100u, true  },
     { 0, 0x0200u, 0x0400u, false },
+    { 0, 0x0244u, 0x0248u, true  }, /* R_BE_AFE_ON_CTRL1 */
 };
 
 static const fd_device_policy_t k_supported_policies[] = {

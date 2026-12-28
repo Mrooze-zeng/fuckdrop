@@ -97,6 +97,13 @@ impl RegisterWhitelist {
                     end_offset: 0x0400,
                     allow_write: false,
                 },
+                // R_BE_AFE_ON_CTRL1 (0x0244): 仅允许清除 B_BE_REG_CK_MON_CK960M_EN
+                RegisterRange {
+                    bar_index: 0,
+                    start_offset: 0x0244,
+                    end_offset: 0x0248,
+                    allow_write: true,
+                },
             ],
         });
         wl
